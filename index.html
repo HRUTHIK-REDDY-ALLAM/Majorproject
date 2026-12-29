@@ -1,0 +1,465 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Detective AI &mdash; Multi-Agent Forensic Reasoning</title>
+    <meta name="description" content="AI-assisted investigation of CCTV footage, access logs and witness statements: multi-agent reasoning with competing hypotheses, adversarial critique and audited, evidence-cited reports.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&amp;family=PT+Serif:wght@400;700&amp;family=JetBrains+Mono:wght@400;500;600&amp;display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="static/style.css?v=24">
+</head>
+<body>
+    <a href="#main-content" class="skip-link">Skip to main content</a>
+
+    <!-- UTILITY BAR -->
+    <div class="gov-utility-bar">
+        <div class="gov-utility-left">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><rect x="5" y="11" width="14" height="10" rx="1"></rect><path d="M8 11V7a4 4 0 0 1 8 0v4"></path></svg>
+            <span>Secure System &middot; Authorized Personnel Only &middot; All Actions Logged</span>
+        </div>
+        <div class="gov-utility-right">
+            <div class="text-size-controls" role="group" aria-label="Adjust text size">
+                <button type="button" onclick="adjustTextSize(-1)" aria-label="Decrease text size">A-</button>
+                <button type="button" onclick="adjustTextSize(0)" aria-label="Reset text size">A</button>
+                <button type="button" onclick="adjustTextSize(1)" aria-label="Increase text size">A+</button>
+            </div>
+            <button type="button" class="contrast-toggle" id="contrastToggleBtn" onclick="toggleHighContrast()" aria-label="Toggle high contrast mode">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="9"></circle><path d="M12 3a9 9 0 0 0 0 18z" fill="currentColor" stroke="none"></path></svg>
+                High Contrast
+            </button>
+            <span class="gov-utility-clock" id="govClock"></span>
+        </div>
+    </div>
+
+    <!-- HEADER -->
+    <header class="navbar">
+        <div class="navbar-brand">
+            <div class="brand-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg>
+            </div>
+            <div class="brand-name">
+                <span class="brand-title">Detective AI</span>
+                <span class="brand-sub">Forensic Reasoning &amp; Investigation Division</span>
+            </div>
+        </div>
+        <div class="navbar-status" id="systemStatus" title="">
+            <span class="status-dot" id="systemDot"></span>
+            <span id="systemStatusText">Checking system&hellip;</span>
+        </div>
+    </header>
+
+    <!-- PRIMARY NAVIGATION -->
+    <nav class="gov-nav-bar" aria-label="Primary">
+        <div class="navbar-tabs" role="tablist">
+            <button class="tab active" data-tab="dashboard" role="tab" id="tab-dashboard">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="3" width="7" height="7" rx="1"></rect><rect x="14" y="14" width="7" height="7" rx="1"></rect><rect x="3" y="14" width="7" height="7" rx="1"></rect></svg>
+                Dashboard
+            </button>
+            <button class="tab" data-tab="ingest" role="tab" id="tab-ingest">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                Ingest Evidence
+            </button>
+            <button class="tab" data-tab="ask" role="tab" id="tab-ask">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                Ask
+            </button>
+            <button class="tab" data-tab="investigate" role="tab" id="tab-investigate">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"></path><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"></path></svg>
+                Investigate
+            </button>
+            <button class="tab" data-tab="reports" role="tab" id="tab-reports">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg>
+                Reports
+            </button>
+        </div>
+    </nav>
+
+    <main class="main" id="main-content">
+        <!-- DASHBOARD -->
+        <section class="page active" id="page-dashboard">
+            <div class="page-header">
+                <h1>Investigation Dashboard</h1>
+                <p class="page-subtitle">Every case, its evidence and where its investigation stands</p>
+            </div>
+            <div class="stats-row">
+                <div class="stat-card"><div class="stat-icon blue"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"></rect><path d="M8 21h8M12 17v4"></path></svg></div><div><div class="stat-value" id="totalCases">&ndash;</div><div class="stat-label">Total Cases</div></div></div>
+                <div class="stat-card"><div class="stat-icon amber"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline></svg></div><div><div class="stat-value" id="activeCases">&ndash;</div><div class="stat-label">Running</div></div></div>
+                <div class="stat-card"><div class="stat-icon green"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"></path><polyline points="22 4 12 14.01 9 11.01"></polyline></svg></div><div><div class="stat-value" id="completedCases">&ndash;</div><div class="stat-label">Completed</div></div></div>
+                <div class="stat-card"><div class="stat-icon red"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"></polygon></svg></div><div><div class="stat-value" id="failedCases">&ndash;</div><div class="stat-label">Failed</div></div></div>
+            </div>
+            <div class="card">
+                <div class="card-header">
+                    <h2 class="card-title">Cases</h2>
+                    <div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap">
+                        <label class="select-all-label" id="selectAllWrap" style="display:none">
+                            <input type="checkbox" id="selectAllCases" onclick="toggleSelectAllCases(this.checked)">
+                            Select all
+                        </label>
+                        <button class="btn-ghost btn-sm" style="color:var(--red);display:none" id="deleteSelectedBtn" onclick="deleteSelectedCases()">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                            Delete Selected (<span id="selectedCount">0</span>)
+                        </button>
+                        <button class="btn-ghost btn-sm" onclick="refreshDashboard()">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                            Refresh
+                        </button>
+                        <button class="btn-ghost btn-sm" style="color:var(--red)" onclick="clearHistory()" id="clearHistoryBtn">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="3 6 5 6 21 6"></polyline><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"></path></svg>
+                            Clear All Data
+                        </button>
+                    </div>
+                </div>
+                <div id="casesList"><div class="empty-state"><svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.3-4.3"></path></svg><p>No cases yet</p><span>Ingest evidence to open your first case</span></div></div>
+            </div>
+        </section>
+
+        <!-- INGEST EVIDENCE -->
+        <section class="page" id="page-ingest">
+            <div class="page-header">
+                <h1>Ingest Evidence</h1>
+                <p class="page-subtitle">Upload CCTV footage, access-control logs or witness statements. Evidence that shares a Case ID is investigated together.</p>
+            </div>
+            <div class="sub-tabs">
+                <button class="sub-tab active" onclick="switchSubTab('video',this)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="2.18"></rect><line x1="7" y1="2" x2="7" y2="22"></line><line x1="17" y1="2" x2="17" y2="22"></line><line x1="2" y1="12" x2="22" y2="12"></line></svg>
+                    CCTV Video
+                </button>
+                <button class="sub-tab" onclick="switchSubTab('logs',this)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                    Access Logs
+                </button>
+                <button class="sub-tab" onclick="switchSubTab('statements',this)">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                    Witness Statement
+                </button>
+            </div>
+
+            <!-- Video Sub-page -->
+            <div class="sub-page active" id="sub-video">
+                <div class="card">
+                    <h2 class="card-title" style="margin-bottom:1.25rem">Upload CCTV Video</h2>
+                    <div class="info-banner">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                        <div>Any length works, including multi-hour recordings. The whole video is scanned for movement on this computer; only the stretches where something happens are shown to the vision model, sixteen frames at a time, and the results are stored as a searchable timeline. Processing continues in the background: progress is shown below and you can keep using the app.</div>
+                    </div>
+                    <div class="drop-zone" id="videoDropZone">
+                        <div class="drop-icon"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg></div>
+                        <p class="drop-text" id="dropText">Drop video file here or <span class="drop-link">browse</span></p>
+                        <p class="drop-hint">MP4, AVI, MOV, MKV &mdash; any surveillance format</p>
+                        <input type="file" id="videoFile" accept="video/*" style="display:none">
+                    </div>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label" for="videoCaseId">Case ID <span class="form-optional">(optional)</span></label>
+                            <input class="form-input" type="text" id="videoCaseId" placeholder="Leave blank to open a new case" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="videoCamera">Camera name <span class="form-optional">(optional)</span></label>
+                            <input class="form-input" type="text" id="videoCamera" placeholder="e.g. Front gate &mdash; read from the picture if blank" autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label" for="videoStart">Recording start time <span class="form-optional">(optional)</span></label>
+                            <input class="form-input" type="datetime-local" id="videoStart" step="1">
+                            <div class="form-hint">Left blank, the time is read from the camera's on-screen clock. If that cannot be read, moments are given as positions in the video (00:03:20).</div>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="videoDetail">Level of detail</label>
+                            <select class="form-input" id="videoDetail">
+                                <option value="quick">Quick &mdash; up to 12 looks by the vision model</option>
+                                <option value="standard" selected>Standard &mdash; up to 30 looks (recommended)</option>
+                                <option value="thorough">Thorough &mdash; up to 60 looks (uses most of a day's free quota)</option>
+                            </select>
+                            <div class="form-hint">Each look is one sheet of about 16 frames. The free AI tier allows under three a minute.</div>
+                        </div>
+                    </div>
+                    <div class="upload-progress" id="uploadProgress" style="display:none">
+                        <div class="progress-bar-wrap"><div class="progress-bar-fill" id="uploadFill" style="width:0%"></div></div>
+                        <span id="uploadLabel">Uploading&hellip;</span>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn-primary" id="videoUploadBtn" onclick="ingestVideo()">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                            Upload &amp; Process Video
+                        </button>
+                    </div>
+                </div>
+                <div id="videoResult" style="display:none"></div>
+            </div>
+
+            <!-- Logs Sub-page -->
+            <div class="sub-page" id="sub-logs">
+                <div class="card">
+                    <h2 class="card-title" style="margin-bottom:1.25rem">Upload Access Control Logs</h2>
+                    <div class="info-banner">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                        <div>Paste a JSON array of door / badge events. Each entry needs <code>person_id</code>, <code>location</code>, <code>timestamp</code> and <code>action</code>; <code>person_name</code> is optional.</div>
+                    </div>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label" for="logSource">Source System</label>
+                            <input class="form-input" type="text" id="logSource" value="badge_system" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="logCaseId">Case ID <span class="form-optional">(optional)</span></label>
+                            <input class="form-input" type="text" id="logCaseId" placeholder="Add to an existing case" autocomplete="off">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="logContent">Log Data (JSON)</label>
+                        <textarea class="form-textarea code-textarea" id="logContent" rows="10" placeholder='[
+  {"person_id":"P001","person_name":"A. Kumar","location":"Main Entrance","timestamp":"2026-11-10T14:05:40","action":"entry"},
+  {"person_id":"P001","person_name":"A. Kumar","location":"Store Room","timestamp":"2026-11-10T14:06:55","action":"entry"},
+  {"person_id":"P001","person_name":"A. Kumar","location":"Main Entrance","timestamp":"2026-11-10T14:19:10","action":"exit"}
+]'></textarea>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn-primary" onclick="ingestLogs()">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                            Ingest Logs
+                        </button>
+                    </div>
+                </div>
+                <div id="logsResult" class="result-card" style="display:none"></div>
+            </div>
+
+            <!-- Statements Sub-page -->
+            <div class="sub-page" id="sub-statements">
+                <div class="card">
+                    <h2 class="card-title" style="margin-bottom:1.25rem">Submit Witness Statement</h2>
+                    <div class="info-banner">
+                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line></svg>
+                        <div>A statement is stored with a reliability score. The Investigator weighs it against the footage and the logs, and the Critic challenges any conclusion that rests on an uncorroborated statement.</div>
+                    </div>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label" for="stmtSource">Witness Name / Role</label>
+                            <input class="form-input" type="text" id="stmtSource" placeholder="e.g. Security guard, night shift" autocomplete="off">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="stmtReliability">Reliability <span class="form-optional">(how far the witness can be relied on)</span></label>
+                            <select class="form-input" id="stmtReliability">
+                                <option value="0.9">High &mdash; saw it directly, no reason to doubt</option>
+                                <option value="0.7" selected>Medium &mdash; credible, not verified</option>
+                                <option value="0.45">Low &mdash; second-hand, unsure or possibly biased</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="form-label" for="stmtTimestamp">Statement Time</label>
+                            <input class="form-input" type="datetime-local" id="stmtTimestamp">
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="stmtEventTime">Time of the event described <span class="form-optional">(optional)</span></label>
+                            <input class="form-input" type="datetime-local" id="stmtEventTime">
+                        </div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="stmtCaseId">Case ID <span class="form-optional">(optional)</span></label>
+                        <input class="form-input" type="text" id="stmtCaseId" placeholder="Add to an existing case" autocomplete="off">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="stmtText">Statement Text</label>
+                        <textarea class="form-textarea" id="stmtText" rows="5" placeholder="I saw a man in a white vest by the gate at about ten past two. He was reaching up at the wall, then he was sitting on the ground&hellip;"></textarea>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn-primary" onclick="ingestStatement()">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path><polyline points="17 8 12 3 7 8"></polyline><line x1="12" y1="3" x2="12" y2="15"></line></svg>
+                            Submit Statement
+                        </button>
+                    </div>
+                </div>
+                <div id="stmtResult" class="result-card" style="display:none"></div>
+            </div>
+        </section>
+
+        <!-- ASK QUESTIONS -->
+        <section class="page" id="page-ask">
+            <div class="page-header">
+                <h1>Ask About a Case</h1>
+                <p class="page-subtitle">Pick a case and ask anything about its evidence &mdash; &ldquo;What happened at 14:06?&rdquo;, &ldquo;What did the person do in the first five minutes?&rdquo;, &ldquo;Was anything carried out?&rdquo;. No investigation needs to have been run.</p>
+            </div>
+            <div class="qa-layout">
+                <div class="card qa-sidebar">
+                    <h2 class="card-title" style="margin-bottom:1rem">Select Case</h2>
+                    <div id="qaCaseList">
+                        <div class="empty-state"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg><p>No cases yet</p><span>Ingest evidence first</span></div>
+                    </div>
+                </div>
+                <div class="card qa-main">
+                    <div class="qa-selected-case" id="qaSelectedCase" style="display:none"></div>
+                    <div class="qa-chat" id="qaChat">
+                        <div class="empty-state" id="qaEmpty">
+                            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"></path></svg>
+                            <p>Select a case and ask a question</p>
+                            <span>Answers come from the stored evidence, with the moments they rest on</span>
+                        </div>
+                    </div>
+                    <div class="qa-suggestions" id="qaSuggestions" style="display:none"></div>
+                    <div class="qa-input-row">
+                        <input class="form-input qa-input" type="text" id="qaQuestion" placeholder="Ask a question about the selected case&hellip;" autocomplete="off" onkeydown="if(event.key==='Enter')askQuestion()">
+                        <button class="btn-primary" id="qaAskBtn" onclick="askQuestion()">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
+                            Ask
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- INVESTIGATE -->
+        <section class="page" id="page-investigate">
+            <div class="page-header">
+                <h1>Launch Investigation</h1>
+                <p class="page-subtitle">The agents propose competing explanations of the evidence, reconstruct movement, attack the leading explanation, answer the attack, write the report and audit it claim by claim.</p>
+            </div>
+            <div class="investigate-layout">
+                <div class="card">
+                    <h2 class="card-title" style="margin-bottom:1.25rem">Investigation</h2>
+                    <div class="form-group">
+                        <label class="form-label" for="invCaseId">Case ID</label>
+                        <input class="form-input" type="text" id="invCaseId" placeholder="The case whose evidence to investigate" autocomplete="off" list="invCaseOptions">
+                        <datalist id="invCaseOptions"></datalist>
+                        <div class="form-hint">Choose a case from the Dashboard, or paste its ID.</div>
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="invTitle">Title</label>
+                        <input class="form-input" type="text" id="invTitle" placeholder="e.g. Gate camera, 10 November afternoon" autocomplete="off">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label" for="invDescription">What should the investigation establish? <span class="form-optional">(optional)</span></label>
+                        <textarea class="form-textarea" id="invDescription" rows="3" placeholder="e.g. Did anyone try to open the gate? Who was near it between 14:00 and 14:30, and what did they do?"></textarea>
+                        <div class="form-hint">Left blank, the agents work out what happened in general.</div>
+                    </div>
+                    <div class="form-group" style="max-width:260px">
+                        <label class="form-label" for="invMaxRounds">Rounds of critique allowed</label>
+                        <input class="form-input" type="number" id="invMaxRounds" value="3" min="1" max="5">
+                        <div class="form-hint">A second round only runs if the first changes the conclusion.</div>
+                    </div>
+                    <div class="form-actions">
+                        <button class="btn-primary btn-large" id="launchBtn" onclick="startInvestigation()">
+                            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+                            Launch Investigation
+                        </button>
+                    </div>
+                </div>
+
+                <div class="card pipeline-card" id="pipelineCard" style="display:none">
+                    <h2 class="card-title" style="margin-bottom:0.5rem">Progress</h2>
+                    <div class="pipeline-id" id="pipelineCaseId"></div>
+                    <div class="pipeline-steps">
+                        <div class="pipeline-step" id="ps-investigator">
+                            <div class="step-indicator"><div class="step-dot"></div></div>
+                            <div class="step-body"><div class="step-name">Investigator</div><div class="step-desc">Reads the evidence and proposes competing explanations, each with the evidence for and against it</div></div>
+                        </div>
+                        <div class="pipeline-step" id="ps-trajectory">
+                            <div class="step-indicator"><div class="step-dot"></div></div>
+                            <div class="step-body"><div class="step-name">Trajectory</div><div class="step-desc">Reconstructs where each person was, marking what was seen and what is only inferred</div></div>
+                        </div>
+                        <div class="pipeline-step" id="ps-critic">
+                            <div class="step-indicator"><div class="step-dot"></div></div>
+                            <div class="step-body"><div class="step-name">Critic</div><div class="step-desc">A second model attacks the leading explanation</div></div>
+                        </div>
+                        <div class="pipeline-step" id="ps-rebuttal">
+                            <div class="step-indicator"><div class="step-dot"></div></div>
+                            <div class="step-body"><div class="step-name">Rebuttal</div><div class="step-desc">The Investigator answers each objection with evidence, or concedes it; weak explanations are rejected</div></div>
+                        </div>
+                        <div class="pipeline-step" id="ps-reporter">
+                            <div class="step-indicator"><div class="step-dot"></div></div>
+                            <div class="step-body"><div class="step-name">Reporter</div><div class="step-desc">Writes the report, citing the evidence for every finding</div></div>
+                        </div>
+                        <div class="pipeline-step" id="ps-verifier">
+                            <div class="step-indicator"><div class="step-dot"></div></div>
+                            <div class="step-body"><div class="step-name">Auditor</div><div class="step-desc">Checks every claim in the report against the evidence it cites</div></div>
+                        </div>
+                        <div class="pipeline-step" id="ps-completed">
+                            <div class="step-indicator"><div class="step-dot"></div></div>
+                            <div class="step-body"><div class="step-name">Completed</div><div class="step-desc">Report ready to view</div></div>
+                        </div>
+                    </div>
+                    <div class="pipeline-log" id="pipelineLog"></div>
+                    <div class="form-actions" id="viewReportAction" style="display:none">
+                        <button class="btn-primary" id="viewReportBtn" onclick="goToReport()">
+                            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>
+                            View Investigation Report
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- REPORTS -->
+        <section class="page" id="page-reports">
+            <div class="page-header">
+                <h1>Investigation Reports</h1>
+                <p class="page-subtitle">What happened, how sure we are and why, what was considered and rejected, and what is still open &mdash; every claim traceable to its evidence</p>
+            </div>
+            <div class="reports-layout">
+                <div class="card reports-sidebar">
+                    <div class="card-header">
+                        <h2 class="card-title">Cases</h2>
+                        <button class="btn-ghost btn-sm" onclick="refreshReports()">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+                            Refresh
+                        </button>
+                    </div>
+                    <div id="reportsCaseList">
+                        <div class="empty-state"><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg><p>No completed reports</p><span>Finish an investigation first</span></div>
+                    </div>
+                </div>
+                <div class="reports-main">
+                    <div class="card" id="reportEmpty" style="display:flex; align-items:center; justify-content:center; min-height:300px">
+                        <div class="empty-state"><svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline><line x1="16" y1="13" x2="8" y2="13"></line><line x1="16" y1="17" x2="8" y2="17"></line></svg><p>Select a case to view its report</p></div>
+                    </div>
+                    <div id="reportContent" style="display:none"></div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- FOOTER -->
+    <footer class="gov-footer">
+        <div class="gov-footer-inner">
+            <div class="gov-footer-col">
+                <div class="gov-footer-title">Detective AI</div>
+                <p>Multi-agent forensic reasoning: long CCTV recordings turned into a searchable timeline, competing explanations tracked and tested against each other, and a report in which every claim cites its evidence.</p>
+            </div>
+            <div class="gov-footer-col">
+                <div class="gov-footer-title">System</div>
+                <div class="gov-footer-links">
+                    <a onclick="switchTab('dashboard')">Dashboard</a>
+                    <a onclick="switchTab('ingest')">Ingest Evidence</a>
+                    <a onclick="switchTab('ask')">Ask</a>
+                    <a onclick="switchTab('investigate')">Investigate</a>
+                    <a onclick="switchTab('reports')">Reports</a>
+                </div>
+            </div>
+            <div class="gov-footer-col">
+                <div class="gov-footer-title">Notice</div>
+                <p>For authorized investigative use only. The system describes what footage shows; it does not identify anyone, and a person label (P1, P2) is not an identity. Its conclusions are leads to be checked, not findings of fact.</p>
+            </div>
+        </div>
+        <div class="gov-footer-bottom">
+            <span>&copy; 2026 Detective AI &middot; Internal Investigation Platform</span>
+            <span>Multi-Agent Forensic Reasoning System</span>
+        </div>
+    </footer>
+
+    <!-- MODAL (case details, evidence browser, a single piece of evidence) -->
+    <div class="modal-overlay" id="modalOverlay" style="display:none">
+        <div class="modal-card" id="modalCard">
+            <button class="modal-close" data-action="close-modal" aria-label="Close">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>
+            </button>
+            <div id="modalBody"></div>
+        </div>
+    </div>
+
+    <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+    <script src="static/app.js?v=24"></script>
+</body>
+</html>
