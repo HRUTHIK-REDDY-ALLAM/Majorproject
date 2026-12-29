@@ -46,16 +46,20 @@ class BenchmarkEvaluator:
         true_suspect = ground_truth.get("suspect", {})
 
         # 1. Suspect identification accuracy
-        predicted_suspect = self._extract_predicted_suspect(investigation_result)
+        predicted_suspect = self._extract_predicted_suspect(investigation_result, scenario)
         suspect_correct = (
             predicted_suspect.get("id") == true_suspect.get("id")
             if predicted_suspect
             else False
         )
 
-        # 2. Timeline reconstruction accuracy (IoU-based)
+        # 2. Timeline reconstruction accuracy (IoU-based). The cameras the
+        # system places the suspect at are in its written timeline and, for
+        # the multi-agent pipeline, in the movement it reconstructed.
         true_path = ground_truth.get("suspect_path", [])
-        predicted_timeline = investigation_result.get("timeline", [])
+        predicted_timeline = list(investigation_result.get("timeline") or []) + list(
+            investigation_result.get("trajectory") or []
+        )
         timeline_accuracy = self._compute_timeline_accuracy(
             true_path, predicted_timeline
         )
@@ -67,7 +71,11 @@ class BenchmarkEvaluator:
 
         # 4. Critic effectiveness (did it catch the false leads?)
         false_leads = scenario.get("false_leads", [])
-        objections = investigation_result.get("unresolved_objections", [])
+        # Every objection the critic raised, against whichever hypothesis
+        # (older reports only list those left open).
+        objections = investigation_result.get("objections") or investigation_result.get(
+            "unresolved_objections", []
+        )
         critic_effectiveness = self._compute_critic_effectiveness(
             false_leads, objections, investigation_result
         )
@@ -151,19 +159,54 @@ class BenchmarkEvaluator:
 
         return metrics
 
+    _KNOWN_IDS = ("EMP001", "EMP002", "EMP003", "EMP004", "EMP005", "VIS001", "VIS002")
+
+    @classmethod
+    def _people(cls, scenario: dict[str, Any] | None) -> dict[str, str]:
+        """person id -> name, for everyone who appears in the evidence."""
+        people = {person_id: "" for person_id in cls._KNOWN_IDS}
+        evidence = (scenario or {}).get("evidence") or {}
+        for log in evidence.get("access_logs") or []:
+            if log.get("person_id"):
+                people[str(log["person_id"])] = str(log.get("person_name") or "")
+        for sighting in evidence.get("camera_sightings") or []:
+            if sighting.get("person_id"):
+                people.setdefault(str(sighting["person_id"]), "")
+        return people
+
+    @staticmethod
+    def _person_in(text: str, people: dict[str, str]) -> str | None:
+        """The person named first in `text`, by id or by name."""
+        lowered = text.lower()
+        best: tuple[int, str] | None = None
+        for person_id, name in people.items():
+            positions = [
+                lowered.find(token.lower()) for token in (person_id, name) if token
+            ]
+            positions = [p for p in positions if p >= 0]
+            if positions and (best is None or min(positions) < best[0]):
+                best = (min(positions), person_id)
+        return best[1] if best else None
+
     def _extract_predicted_suspect(
-        self, result: dict[str, Any]
+        self, result: dict[str, Any], scenario: dict[str, Any] | None = None
     ) -> dict[str, Any]:
-        """Extract the predicted suspect from the investigation result."""
-        conclusion = result.get("primary_conclusion", {})
-        if conclusion:
-            # Try to extract suspect info from conclusion text
-            hypothesis = conclusion.get("hypothesis", "")
-            # Simple heuristic: look for person IDs
-            for person_id in ["EMP001", "EMP002", "EMP003", "EMP004", "EMP005", "VIS001", "VIS002"]:
-                if person_id in hypothesis or person_id in str(conclusion):
-                    return {"id": person_id}
-        return {}
+        """Who the report concludes did it.
+
+        The fields that name the subject of the conclusion are read first.
+        The conclusion as a whole also quotes the evidence it rests on,
+        which mentions other people, so it is only the last resort.
+        """
+        conclusion = result.get("primary_conclusion") or {}
+        if not conclusion:
+            return {}
+        people = self._people(scenario)
+        for field in ("suspect_id", "subject", "hypothesis", "title", "description"):
+            found = self._person_in(str(conclusion.get(field) or ""), people)
+            if found:
+                return {"id": found}
+        found = self._person_in(json.dumps(conclusion, default=str), people)
+        return {"id": found} if found else {}
 
     def _compute_timeline_accuracy(
         self,

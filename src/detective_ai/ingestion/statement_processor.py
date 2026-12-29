@@ -7,7 +7,8 @@ from datetime import datetime
 
 from detective_ai.core.enums import EvidenceType
 from detective_ai.core.models import Evidence, WitnessStatement
-from detective_ai.ingestion.embeddings import embed_text, embed_texts
+from detective_ai.core.timeutil import utcnow
+from detective_ai.ingestion.embeddings import try_embed_texts
 from detective_ai.storage.database import db
 
 logger = logging.getLogger(__name__)
@@ -76,10 +77,11 @@ def process_statement(
 
     # Chunk and embed the statement
     chunks = chunk_text(text)
-    embeddings = embed_texts(chunks)
+    embeddings = try_embed_texts(chunks)
 
-    # Use the first chunk's embedding as the main statement embedding
-    main_embedding = embeddings[0] if embeddings else embed_text(text)
+    # Use the first chunk's embedding as the main statement embedding (none
+    # at all when the optional embedding model is not installed).
+    main_embedding = embeddings[0] if embeddings else None
 
     # Create evidence record
     evidence = Evidence(
@@ -155,7 +157,7 @@ def process_statements_batch(
         result = process_statement(
             text=stmt_data["text"],
             source=stmt_data.get("source", "anonymous"),
-            statement_time=timestamp or datetime.utcnow(),
+            statement_time=timestamp or utcnow(),
             event_time=event_time,
             reliability_score=stmt_data.get("reliability_score", 0.7),
             case_id=case_id,

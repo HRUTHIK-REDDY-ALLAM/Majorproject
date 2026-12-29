@@ -33,34 +33,99 @@ RESULTS_DIR = Path(__file__).parent / "results"
 # ── Evidence formatting (ground truth is NEVER included) ─────────────────────
 
 
-def build_evidence_summary(scenario: dict[str, Any], max_items: int = 60) -> str:
-    """Format scenario evidence as an LLM-digestible summary."""
-    ev = scenario["evidence"]
-    lines: list[str] = ["## Camera Sightings (person IDs from ReID clustering)"]
-    for s in ev["camera_sightings"][:max_items]:
+def _when(timestamp: Any) -> str:
+    return str(timestamp).replace("T", " ")
+
+
+def build_case(scenario: dict[str, Any], max_items: int = 60) -> dict[str, Any]:
+    """A scenario's evidence, as the investigation takes it.
+
+    Every item gets a short reference (S = camera sighting, L = access-log
+    entry, W = witness statement) which the agents cite. Returns the
+    keyword arguments for `run_investigation`:
+
+    * evidence_summary: the evidence as text, each item with its reference;
+    * evidence_index: what each reference is and how reliable its source
+      is, so that citations are checked and weighted;
+    * sightings: where each person was seen and when, from which movement
+      is reconstructed;
+    * topology: the camera layout, so that a move through a blind spot is
+      inferred with possible routes rather than left unexplained.
+
+    Only what an investigator would have is used: neither the ground truth
+    nor the generator's note of which witnesses are accurate.
+    """
+    evidence = scenario["evidence"]
+    index: dict[str, dict[str, Any]] = {}
+    sightings: list[dict[str, Any]] = []
+
+    lines = ["## Camera sightings (person ids were assigned by re-identification)"]
+    for number, s in enumerate(evidence["camera_sightings"][:max_items], start=1):
+        ref = f"S{number}"
+        text = f"{s['camera_id']}: person {s['person_id']}, {s['description']}"
+        index[ref] = {
+            "ref": ref, "evidence_id": ref, "kind": "camera_sighting",
+            "time": _when(s["timestamp"]), "text": text, "source": s["camera_id"],
+            "reliability": float(s.get("detection_confidence") or 0.8), "observed": True,
+        }
+        sightings.append({
+            "entity": s["person_id"], "camera_id": s["camera_id"],
+            "start": s["timestamp"], "end": None, "ref": ref,
+            "confidence": float(s.get("detection_confidence") or 0.8),
+        })
         lines.append(
-            f"- [{s['timestamp']}] {s['camera_id']}: person {s['person_id']} "
-            f"(detection confidence {s['detection_confidence']}) — {s['description']}"
+            f"- [{ref} {_when(s['timestamp'])}] {text} "
+            f"(detection confidence {s['detection_confidence']})"
         )
-    lines.append("\n## Access Control Logs")
-    for log in ev["access_logs"][:max_items]:
+
+    lines.append("\n## Access-control log")
+    for number, log in enumerate(evidence["access_logs"][:max_items], start=1):
+        ref = f"L{number}"
+        text = f"{log['person_name']} ({log['person_id']}): {log['action']} at {log['location']}"
+        index[ref] = {
+            "ref": ref, "evidence_id": ref, "kind": "access_log",
+            "time": _when(log["timestamp"]), "text": text, "source": "access control",
+            "reliability": 0.95, "observed": True,
+        }
+        lines.append(f"- [{ref} {_when(log['timestamp'])}] {text}")
+
+    lines.append("\n## Witness statements")
+    for number, st in enumerate(evidence["witness_statements"], start=1):
+        ref = f"W{number}"
+        reliability = float(st.get("reliability_score") or 0.7)
+        index[ref] = {
+            "ref": ref, "evidence_id": ref, "kind": "witness_statement",
+            "time": _when(st.get("event_time") or st.get("timestamp") or ""),
+            "text": st["text"], "source": st["source"],
+            "reliability": reliability, "observed": True,
+        }
         lines.append(
-            f"- [{log['timestamp']}] {log['person_name']} ({log['person_id']}) "
-            f"{log['action']} at {log['location']}"
-        )
-    lines.append("\n## Witness Statements")
-    for st in ev["witness_statements"]:
-        lines.append(
-            f"- {st['source']} (assessed reliability {st['reliability_score']}): "
+            f"- [{ref}] {st['source']} (assessed reliability {reliability:.0%}): "
             f"\"{st['text']}\""
         )
-    lines.append("\n## Camera Topology")
+
+    lines.append("\n## Camera layout (not evidence: how the cameras connect)")
     for conn in scenario["topology"]["connections"]:
-        blind = " [BLIND SPOT]" if conn.get("via_blind_spot") else ""
-        lines.append(
-            f"- {conn['from']} → {conn['to']}: ~{conn['travel_time']}s{blind}"
-        )
-    return "\n".join(lines)
+        blind = " through a BLIND SPOT no camera covers" if conn.get("via_blind_spot") else ""
+        lines.append(f"- {conn['from']} to {conn['to']}: about {conn['travel_time']}s{blind}")
+
+    return {
+        "evidence_summary": "\n".join(lines),
+        "evidence_index": index,
+        "evidence_count": len(index),
+        "sightings": sightings,
+        "topology": scenario["topology"],
+        "evidence_stats": {
+            "camera_sightings": len(sightings),
+            "access_log_entries": min(len(evidence["access_logs"]), max_items),
+            "witness_statements": len(evidence["witness_statements"]),
+        },
+    }
+
+
+def build_evidence_summary(scenario: dict[str, Any], max_items: int = 60) -> str:
+    """The scenario's evidence as text (see `build_case`)."""
+    return str(build_case(scenario, max_items)["evidence_summary"])
 
 
 # ── Pipeline execution ────────────────────────────────────────────────────────
@@ -83,20 +148,13 @@ def run_offline(scenario: dict[str, Any]) -> dict[str, Any]:
 def run_llm(scenario: dict[str, Any], max_rounds: int = 3) -> dict[str, Any]:
     from detective_ai.agents.graph import run_investigation
 
-    summary = build_evidence_summary(scenario)
-    evidence_count = (
-        len(scenario["evidence"]["camera_sightings"])
-        + len(scenario["evidence"]["access_logs"])
-        + len(scenario["evidence"]["witness_statements"])
-    )
     return asyncio.run(
         run_investigation(
             case_id=scenario["id"],
             case_title=scenario["title"],
             case_description=scenario["description"],
-            evidence_summary=summary,
-            evidence_count=evidence_count,
             max_rounds=max_rounds,
+            **build_case(scenario),
         )
     )
 

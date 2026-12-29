@@ -15,6 +15,7 @@ from detective_ai.core.enums import (
     ObjectionSeverity,
     VerificationStatus,
 )
+from detective_ai.core.timeutil import utcnow
 
 # ── Utility ───────────────────────────────────────────────────────────────────
 
@@ -24,7 +25,7 @@ def _uuid() -> str:
 
 
 def _now() -> datetime:
-    return datetime.utcnow()
+    return utcnow()
 
 
 # ── Evidence Models ───────────────────────────────────────────────────────────

@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from benchmarks.evaluator import BenchmarkEvaluator
 from benchmarks.generator import generate_all_scenarios, generate_scenario
+from benchmarks.runner import build_case, run_llm
+from detective_ai import llm
 from detective_ai.hypothesis.confidence import ConfidenceEngine
+from tests.unit.scripted_model import Script
 
 
 class TestGenerator:
@@ -71,6 +76,110 @@ class TestEvaluator:
         assert agg["total_scenarios"] == 4
         assert agg["suspect_identification"]["accuracy"] == 0.5
         assert 0.0 <= agg["confidence_calibration"]["expected_calibration_error"] <= 1.0
+
+
+class TestSuspectExtraction:
+    def _scenario(self):
+        return generate_scenario(0, seed=1)
+
+    def test_the_field_that_names_the_subject_is_read_first(self):
+        # The evidence quoted in a conclusion mentions other people too.
+        report = {"primary_conclusion": {
+            "subject": "EMP004", "hypothesis": "The analyst did it.",
+            "supporting_evidence": [{"why": "EMP001 and EMP002 were elsewhere"}],
+        }}
+        found = BenchmarkEvaluator()._extract_predicted_suspect(report, self._scenario())
+        assert found == {"id": "EMP004"}
+
+    def test_a_person_can_be_named_instead_of_numbered(self):
+        scenario = self._scenario()
+        log = scenario["evidence"]["access_logs"][0]
+        report = {"primary_conclusion": {"hypothesis": f"{log['person_name']} did it."}}
+        found = BenchmarkEvaluator()._extract_predicted_suspect(report, scenario)
+        assert found == {"id": log["person_id"]}
+
+    def test_the_first_person_named_is_the_one_meant(self):
+        report = {"primary_conclusion": {
+            "hypothesis": "EMP005 did it, and not EMP001 as the witness said."}}
+        assert BenchmarkEvaluator()._extract_predicted_suspect(report) == {"id": "EMP005"}
+
+    def test_no_conclusion_no_suspect(self):
+        assert BenchmarkEvaluator()._extract_predicted_suspect({}) == {}
+        assert BenchmarkEvaluator()._extract_predicted_suspect(
+            {"primary_conclusion": {"hypothesis": "Nobody can be identified."}}) == {}
+
+
+class TestLlmMode:
+    """The multi-agent pipeline on a benchmark scenario, with a stand-in model."""
+
+    def test_the_case_gives_none_of_the_answers_away(self):
+        scenario = generate_scenario(0, seed=1)
+        case = build_case(scenario)
+        everything = json.dumps(case, default=str)
+        assert "is_accurate" not in everything and "ground_truth" not in everything
+        assert "false_lead" not in everything
+        assert {ref[0] for ref in case["evidence_index"]} == {"S", "L", "W"}
+        assert case["evidence_count"] == len(case["evidence_index"])
+        assert "[S1 " in case["evidence_summary"] and "[L1 " in case["evidence_summary"]
+        assert "BLIND SPOT" in case["evidence_summary"]
+        assert len(case["sightings"]) == len(scenario["evidence"]["camera_sightings"])
+        assert case["evidence_index"]["L1"]["reliability"] == 0.95
+
+    def test_a_run_is_reconstructed_and_scored(self, monkeypatch):
+        scenario = generate_scenario(0, seed=1)
+        suspect = scenario["ground_truth"]["suspect"]
+        decoy = scenario["false_leads"][0]["person_implicated"]
+        case = build_case(scenario)
+        seen = [s["ref"] for s in case["sightings"] if s["entity"] == suspect["id"]]
+
+        script = Script(
+            investigator={
+                "findings": [{"text": "The suspect was near the room.", "evidence": seen[:2]}],
+                "hypotheses": [
+                    {"title": "The administrator entered the server room",
+                     "description": "They took the stairs to avoid the lift camera.",
+                     "subject": suspect["id"],
+                     "supporting": [{"evidence": ref, "strength": "strong", "why": "seen there"}
+                                    for ref in seen[:4]],
+                     "contradicting": []},
+                    {"title": f"{decoy['name']} entered the server room",
+                     "description": "As one witness says.", "subject": decoy["id"],
+                     "supporting": [{"evidence": "W1", "strength": "weak", "why": "a witness"}],
+                     "contradicting": []},
+                ],
+                "gaps": [], "assessment": "The first explanation fits the sightings.",
+            },
+            critic={"overall": "strong", "objections": []},
+            reporter={
+                "summary": "The administrator entered the server room.",
+                "what_happened": "They arrived, took the stairs and entered.",
+                "key_findings": [{"text": "They were seen near the room.", "evidence": seen[:1]}],
+                "timeline": [], "conclusion": "The administrator entered the server room.",
+            },
+            verifier={"results": [{"claim": 1, "status": "SUPPORTED"},
+                                  {"claim": 2, "status": "SUPPORTED"}]},
+        )
+        monkeypatch.setattr(llm, "chat_json_full", script)
+        monkeypatch.setattr(llm, "is_configured", lambda: True)
+
+        report = run_llm(scenario, max_rounds=1)
+        assert "error" not in report
+        assert report["primary_conclusion"]["subject"] == suspect["id"]
+        # Citations were checked against the scenario's evidence and weighted.
+        links = report["primary_conclusion"]["supporting_evidence"]
+        assert [link["ref"] for link in links] == seen[:4]
+        # The suspect's movement was reconstructed over the camera layout: what
+        # passed through a blind spot is inferred, with the possible routes.
+        assert {s["entity"] for s in report["trajectory"]} == {suspect["id"]}
+        inferred = [s for s in report["trajectory"] if s["movement_type"] == "inferred"]
+        assert inferred and any(s["possible_routes"] for s in inferred)
+        assert all(0.0 < s["confidence"] < 1.0 for s in inferred)
+
+        result = BenchmarkEvaluator().evaluate_scenario(scenario, report, 1.0)
+        assert result["suspect_correct"] is True
+        assert result["timeline_accuracy"] == 1.0
+        assert result["critic_effectiveness"] == 1.0  # the decoy was considered, not adopted
+        assert result["hypotheses_considered"] == 2
 
 
 class TestConfidenceEngine:

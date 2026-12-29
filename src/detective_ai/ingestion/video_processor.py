@@ -1,25 +1,20 @@
-"""Video processing: frame extraction, scene analysis, and evidence creation.
+"""Video processing helpers: object detection, scene geometry, narratives.
 
-Extracts frames at configurable FPS, runs object detection using the best
-available detector (YOLO → DNN MobileNet-SSD → HOG fallback), builds rich
-scene descriptions with movement tracking, and stores everything in the DB.
+`detect_objects_best` (YOLO → DNN MobileNet-SSD → HOG fallback) is the
+detector the long-video scan uses. `process_video` is the ingestion entry
+point; the pipeline itself lives in `video_pipeline`.
 """
 
 from __future__ import annotations
 
 import logging
-import uuid
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 import cv2
 import numpy as np
 
 from detective_ai.config import settings
-from detective_ai.core.enums import EvidenceType
-from detective_ai.core.models import Evidence
-from detective_ai.ingestion import video_understanding
-from detective_ai.storage.database import db
 
 logger = logging.getLogger(__name__)
 
@@ -38,12 +33,33 @@ def _get_hog_detector():
     return _hog_detector
 
 
+_yolo_usable: bool | None = None  # None until the first attempt
+
+
 def _try_yolo_detect(frame: np.ndarray) -> list[dict] | None:
-    """Try YOLO detection if ultralytics is installed; return None otherwise."""
+    """Try YOLO detection if ultralytics is installed; return None otherwise.
+
+    The outcome of the first attempt is remembered: this runs once a second
+    of footage, and re-trying a failed import every time costs more than
+    the detection it falls back to.
+    """
+    global _yolo_usable
+    if _yolo_usable is False:
+        return None
     try:
         from detective_ai.cv.detector import detect_objects
-        return detect_objects(frame)
-    except (ImportError, Exception):
+
+        detections = detect_objects(frame)
+        _yolo_usable = True
+        return detections
+    except Exception as e:
+        # Not installed, or it could not start at all: stop trying. A
+        # failure on one frame after it has worked is not held against it.
+        if isinstance(e, ImportError) or _yolo_usable is None:
+            if _yolo_usable is None:
+                logger.info(f"YOLO detector not available ({type(e).__name__}); "
+                            f"using the bundled MobileNet-SSD detector.")
+            _yolo_usable = False
         return None
 
 
@@ -588,299 +604,25 @@ def extract_frames(
     return frames
 
 
-def _understand_video(frames, start_time):
-    """Review the whole recording with the vision model.
-
-    Returns (segment observations, reconciled synthesis). Either may be empty
-    if vision is unavailable, in which case callers fall back to the
-    detection-only narrative.
-    """
-    try:
-        if not video_understanding.is_available():
-            logger.info(
-                "Vision analysis disabled or no API key - using detection only."
-            )
-            return [], None
-
-        segments = video_understanding.analyze_segments(frames, start_time)
-        if not segments:
-            return [], None
-
-        synthesis = video_understanding.synthesize(segments)
-        if synthesis:
-            logger.info(
-                f"Video synthesis: {synthesis.get('distinct_people')} distinct "
-                f"person(s); {len(synthesis.get('timeline') or [])} timeline event(s)."
-            )
-        return segments, synthesis
-    except Exception as e:
-        logger.warning(f"Video understanding step skipped: {e}")
-        return [], None
-
-
-
 # ── Main Processing Pipeline ─────────────────────────────────────────────────
 
 
 def process_video(
     video_path: str | Path,
-    camera_id: str,
-    start_time: datetime,
+    camera_id: str = "",
+    start_time: datetime | None = None,
     case_id: str = "",
-    fps: int | None = None,
-    max_frames: int | None = None,
-) -> list[Evidence]:
-    """Process a video file: extract frames, detect people, create evidence.
+    progress=None,
+) -> dict:
+    """Process a video of any length into case evidence.
 
-    This is the main entry point. It:
-    1. Extracts frames at the configured FPS
-    2. Runs object detection on each frame (YOLO → DNN → HOG fallback)
-    3. Builds per-frame scene descriptions with motion analysis
-    4. Creates a consolidated video narrative
-    5. Stores individual frame evidence + one summary evidence item
-
-    Args:
-        video_path: Path to the video file.
-        camera_id: Identifier for the source camera.
-        start_time: Absolute timestamp of the video start.
-        case_id: Investigation case ID.
-        fps: Extraction rate.
-        max_frames: Limit on extracted frames.
-
-    Returns:
-        List of Evidence objects created.
+    Delegates to the event-driven pipeline (video_pipeline): a CPU scan of
+    the whole recording, the vision model only on stretches with activity,
+    and summaries per period. Frames are streamed, never all held in memory,
+    so this works the same for a 30-second clip and a 10-hour recording.
     """
-    from detective_ai.ingestion.embeddings import embed_texts
+    from detective_ai.ingestion.video_pipeline import process_video_file
 
-    frames = extract_frames(video_path, fps=fps, max_frames=max_frames)
-    if not frames:
-        logger.warning(f"No frames extracted from {video_path}")
-        return []
-
-    # ── Step 1: Analyze each frame ────────────────────────────────────────
-    logger.info(f"Analyzing {len(frames)} frames from {Path(video_path).name}…")
-    frame_analyses = []
-    all_detections = []
-    prev_frame_data = None
-
-    for frame_data in frames:
-        timestamp = start_time + timedelta(seconds=frame_data["timestamp_offset"])
-        analysis = analyze_frame(
-            frame=frame_data["frame"],
-            frame_number=frame_data["frame_number"],
-            timestamp=timestamp,
-            camera_id=camera_id,
-            prev_frame=prev_frame_data,
-        )
-        frame_analyses.append(analysis)
-        prev_frame_data = frame_data["frame"]
-
-        # Enrich detections with frame-level metadata
-        for det in analysis["detections"]:
-            det["camera_id"] = camera_id
-            det["frame_number"] = frame_data["frame_number"]
-            det["timestamp"] = timestamp
-            all_detections.append(det)
-
-    # Log detection summary
-    total_persons = sum(a["person_count"] for a in frame_analyses)
-    total_vehicles = sum(a["vehicle_count"] for a in frame_analyses)
-    logger.info(
-        f"Detection summary: {total_persons} person detections, "
-        f"{total_vehicles} vehicle detections across {len(frames)} frames"
+    return process_video_file(
+        video_path, camera_id, start_time, case_id=case_id, progress=progress
     )
-
-    # ── Step 2: Track people across frames ────────────────────────────────
-    # Raw per-frame counts flicker when the detector misses someone for a
-    # frame; tracking turns that noise into stable identities.
-    from detective_ai.cv.tracker import track_detections
-
-    tracks = track_detections(frame_analyses, label="person")
-    logger.info(f"Tracking: {len(tracks)} distinct person track(s) confirmed.")
-
-    # ── Step 3: Understand the video with a vision model ──────────────────
-    # The whole recording is reviewed window by window. This, not the object
-    # detector, is the authority on how many people appear: per-frame
-    # detection counts the same person again whenever tracking breaks.
-    segments, synthesis = _understand_video(frames, start_time)
-
-    # ── Step 4: Build video narrative ─────────────────────────────────────
-    if segments:
-        detector_note = (
-            f"The frame-by-frame object detector produced {len(tracks)} person "
-            f"track(s); this is an approximate machine count that splits or "
-            f"merges people when they overlap, and the figure above should be "
-            f"preferred."
-        )
-        narrative = video_understanding.render_narrative(
-            synthesis, segments, camera_id, detector_note=detector_note
-        )
-    else:
-        logger.warning(
-            "Vision analysis unavailable - falling back to detection-only narrative."
-        )
-        narrative = build_video_narrative(frame_analyses, camera_id, tracks=tracks)
-    logger.info(f"Video narrative:\n{narrative}")
-
-    # ── Step 5: Build descriptions for embedding ─────────────────────────
-    descriptions = [a["description"] for a in frame_analyses]
-    segment_texts = [
-        f"[{s.start_time.strftime('%H:%M:%S')}-{s.end_time.strftime('%H:%M:%S')}] "
-        f"Camera {camera_id}: {s.description}"
-        for s in segments
-    ]
-    descriptions.extend(segment_texts)
-    descriptions.append(narrative)  # also embed the narrative
-
-    logger.info(f"Batch-embedding {len(descriptions)} descriptions…")
-    embeddings = embed_texts(descriptions)
-
-    # ── Step 4: Store individual frame evidence ──────────────────────────
-    evidence_items = []
-
-    for i, analysis in enumerate(frame_analyses):
-        evidence = Evidence(
-            type=EvidenceType.VIDEO_FRAME,
-            source=camera_id,
-            timestamp=analysis["timestamp"],
-            confidence_score=analysis["quality"],
-            description=analysis["description"],
-            metadata={
-                "camera_id": camera_id,
-                "frame_number": analysis["frame_number"],
-                "case_id": case_id,
-                "person_count": analysis["person_count"],
-                "vehicle_count": analysis["vehicle_count"],
-                "animal_count": analysis.get("animal_count", 0),
-                "motion_score": analysis.get("motion_score", 0),
-                "lighting": analysis.get("lighting", "unknown"),
-                "resolution": f"{frames[i]['frame'].shape[1]}x{frames[i]['frame'].shape[0]}",
-            },
-        )
-
-        with db.session() as session:
-            db.insert_evidence(
-                session,
-                id=evidence.id,
-                type=evidence.type.value,
-                source=evidence.source,
-                timestamp=evidence.timestamp,
-                confidence_score=evidence.confidence_score,
-                description=evidence.description,
-                metadata_=evidence.metadata,
-                embedding=embeddings[i] if i < len(embeddings) else None,
-            )
-
-        evidence_items.append(evidence)
-
-    # ── Step 6b: Store per-segment observations ───────────────────────────
-    # These carry the actual scene understanding, so they must be
-    # individually retrievable by the Q&A and investigation stages.
-    for offset, (segment, text) in enumerate(zip(segments, segment_texts)):
-        seg_evidence = Evidence(
-            type=EvidenceType.VIDEO_FRAME,
-            source=camera_id,
-            timestamp=segment.start_time,
-            confidence_score=0.85,
-            description=text,
-            metadata={
-                "camera_id": camera_id,
-                "case_id": case_id,
-                "is_video_segment": True,
-                "segment_index": segment.index,
-                "segment_start_s": segment.start_offset,
-                "segment_end_s": segment.end_offset,
-                "frames_in_segment": segment.frame_count,
-            },
-        )
-        emb_index = len(frame_analyses) + offset
-        with db.session() as session:
-            db.insert_evidence(
-                session,
-                id=seg_evidence.id,
-                type=seg_evidence.type.value,
-                source=seg_evidence.source,
-                timestamp=seg_evidence.timestamp,
-                confidence_score=seg_evidence.confidence_score,
-                description=seg_evidence.description,
-                metadata_=seg_evidence.metadata,
-                embedding=(
-                    embeddings[emb_index] if emb_index < len(embeddings) else None
-                ),
-            )
-        evidence_items.append(seg_evidence)
-
-    # ── Step 7: Store visual detections ───────────────────────────────────
-    det_count = 0
-    for det in all_detections:
-        try:
-            det_id = str(uuid.uuid4())
-            # Find the evidence item for this frame
-            frame_evidence = next(
-                (e for e in evidence_items
-                 if e.metadata.get("frame_number") == det["frame_number"]),
-                evidence_items[0] if evidence_items else None,
-            )
-            if frame_evidence:
-                with db.session() as session:
-                    db.insert_detection(
-                        session,
-                        id=det_id,
-                        evidence_id=frame_evidence.id,
-                        camera_id=det["camera_id"],
-                        frame_number=det["frame_number"],
-                        timestamp=det["timestamp"],
-                        bbox_x=det["bbox_x"],
-                        bbox_y=det["bbox_y"],
-                        bbox_w=det["bbox_w"],
-                        bbox_h=det["bbox_h"],
-                        detection_confidence=det["confidence"],
-                        label=det.get("label", "person"),
-                    )
-                det_count += 1
-        except Exception as e:
-            logger.warning(f"Failed to store detection: {e}")
-
-    # ── Step 6: Store video analysis summary ─────────────────────────────
-    summary_evidence = Evidence(
-        type=EvidenceType.VIDEO_FRAME,  # reuse type; metadata marks it as summary
-        source=camera_id,
-        timestamp=start_time,
-        confidence_score=0.9,
-        description=narrative,
-        metadata={
-            "camera_id": camera_id,
-            "case_id": case_id,
-            "is_video_summary": True,
-            "total_frames_analyzed": len(frame_analyses),
-            "total_persons_detected": total_persons,
-            "total_vehicles_detected": total_vehicles,
-            "total_detections_stored": det_count,
-            "distinct_people_tracked": len(tracks),
-            "vision_segments_analyzed": len(segments),
-            "distinct_people_observed": (
-                synthesis.get("distinct_people") if synthesis else None
-            ),
-            "analysis_mode": "vision" if segments else "detection_only",
-        },
-    )
-    with db.session() as session:
-        db.insert_evidence(
-            session,
-            id=summary_evidence.id,
-            type=summary_evidence.type.value,
-            source=summary_evidence.source,
-            timestamp=summary_evidence.timestamp,
-            confidence_score=summary_evidence.confidence_score,
-            description=summary_evidence.description,
-            metadata_=summary_evidence.metadata,
-            embedding=embeddings[-1] if embeddings else None,
-        )
-    evidence_items.append(summary_evidence)
-
-    logger.info(
-        f"Processed video {Path(video_path).name}: "
-        f"{len(evidence_items)} evidence items, {det_count} detections stored "
-        f"for camera {camera_id}"
-    )
-    return evidence_items

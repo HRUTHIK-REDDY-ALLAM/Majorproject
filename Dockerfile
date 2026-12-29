@@ -24,10 +24,15 @@ COPY src ./src
 COPY benchmarks ./benchmarks
 COPY frontend ./frontend
 
-RUN mkdir -p /app/data && chown detective:detective /app/data
+RUN mkdir -p /app/data/videos && chown -R detective:detective /app/data
 
+# The app runs from the source tree in /app/src: it finds its prompts, the
+# detector model and the frontend next to the code, and writes only under
+# DATA_DIR (the SQLite fallback database and the kept footage). Mount a
+# volume there to keep uploaded footage across restarts.
 ENV PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app \
+    PYTHONPATH=/app/src:/app \
+    DATA_DIR=/app/data \
     APP_HOST=0.0.0.0 \
     APP_PORT=8000
 

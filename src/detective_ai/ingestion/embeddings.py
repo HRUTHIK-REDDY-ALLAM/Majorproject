@@ -6,6 +6,7 @@ Provides text and image embedding generation for evidence indexing.
 from __future__ import annotations
 
 import logging
+import time
 
 import numpy as np
 
@@ -16,6 +17,11 @@ logger = logging.getLogger(__name__)
 
 # Lazy-loaded model singleton
 _text_model = None
+# When embeddings turned out to be unusable: not tried again before this
+# (time.monotonic()), so that one missing package or one unreachable model
+# download does not slow down every piece of evidence after it.
+_retry_at = 0.0
+_RETRY_SECONDS = 300.0
 
 
 def _get_text_model():
@@ -82,3 +88,36 @@ def compute_cosine_similarity(a: list[float], b: list[float]) -> float:
     if norm == 0:
         return 0.0
     return float(dot / norm)
+
+
+def try_embed_texts(texts: list[str]) -> list[list[float]] | None:
+    """`embed_texts`, or None when no embedding model can be used.
+
+    Embeddings are an optional extra (`pip install "detective-ai[embeddings]"`).
+    Without them evidence is stored all the same, and is found by its
+    words, its times and the people in it instead of by meaning.
+    """
+    global _retry_at
+    if not texts:
+        return []
+    if time.monotonic() < _retry_at:
+        return None
+    try:
+        return embed_texts(texts)
+    except ImportError:
+        _retry_at = float("inf")  # not installed: that will not change while running
+        logger.warning(
+            "sentence-transformers is not installed: evidence is stored without "
+            "embeddings and matched by words and times. Install "
+            "\"detective-ai[embeddings]\" for matching by meaning."
+        )
+    except Exception as e:
+        _retry_at = time.monotonic() + _RETRY_SECONDS
+        logger.warning(f"Text embeddings are unavailable for now ({e}).")
+    return None
+
+
+def try_embed_text(text: str) -> list[float] | None:
+    """`embed_text`, or None when no embedding model can be used."""
+    vectors = try_embed_texts([text])
+    return vectors[0] if vectors else None

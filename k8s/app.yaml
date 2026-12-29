@@ -1,10 +1,28 @@
+# One replica, on purpose. Video jobs run inside the server process, the
+# footage it keeps is on its own disk, and it paces its calls to the AI
+# provider itself. A second replica would not know about the first one's
+# jobs or files and would spend the same rate limit. Scaling out needs a
+# shared job queue and shared storage first.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: detective-ai-data
+  namespace: detective-ai
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 10Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: detective-ai
   namespace: detective-ai
 spec:
-  replicas: 2
+  replicas: 1
+  strategy:
+    type: Recreate # the data volume can be attached to one pod at a time
   selector:
     matchLabels:
       app: detective-ai
@@ -13,6 +31,8 @@ spec:
       labels:
         app: detective-ai
     spec:
+      securityContext:
+        fsGroup: 1000 # the image's "detective" user must be able to write the volume
       containers:
         - name: api
           image: detective-ai:latest # replace with your registry image
@@ -24,6 +44,9 @@ spec:
                 name: detective-ai-config
             - secretRef:
                 name: detective-ai-secrets
+          volumeMounts:
+            - name: data
+              mountPath: /app/data # kept footage (and the SQLite fallback)
           readinessProbe:
             httpGet:
               path: /api/health
@@ -43,6 +66,10 @@ spec:
             limits:
               cpu: "2"
               memory: 2Gi
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: detective-ai-data
 ---
 apiVersion: v1
 kind: Service
@@ -56,23 +83,3 @@ spec:
     - port: 80
       targetPort: 8000
   type: ClusterIP
----
-apiVersion: autoscaling/v2
-kind: HorizontalPodAutoscaler
-metadata:
-  name: detective-ai
-  namespace: detective-ai
-spec:
-  scaleTargetRef:
-    apiVersion: apps/v1
-    kind: Deployment
-    name: detective-ai
-  minReplicas: 2
-  maxReplicas: 6
-  metrics:
-    - type: Resource
-      resource:
-        name: cpu
-        target:
-          type: Utilization
-          averageUtilization: 70

@@ -8,10 +8,11 @@ logged with rejection reasons so the final report shows its work.
 from __future__ import annotations
 
 import logging
-from datetime import datetime
+from collections.abc import Callable
 
 from detective_ai.core.enums import HypothesisStatus
 from detective_ai.core.models import Hypothesis, HypothesisEvidence
+from detective_ai.core.timeutil import utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -23,14 +24,22 @@ class HypothesisTracker:
         self,
         prune_threshold: float = 0.15,
         max_active: int = 5,
+        scorer: Callable[[Hypothesis], float] | None = None,
     ) -> None:
         """
         Args:
             prune_threshold: Hypotheses below this confidence are pruned.
             max_active: Maximum number of active hypotheses at any time.
+            scorer: How to turn a hypothesis's evidence into a confidence.
+                Defaults to the plain balance of supporting against
+                contradicting weight. The investigation pipeline supplies
+                `hypothesis.scoring.make_scorer`, so that a tracker, and
+                any counterfactual copy of it, scores the same way the
+                report did.
         """
         self.prune_threshold = prune_threshold
         self.max_active = max_active
+        self._scorer = scorer
         self._hypotheses: dict[str, Hypothesis] = {}
         self._pruned: list[Hypothesis] = []
 
@@ -85,7 +94,7 @@ class HypothesisTracker:
                 reasoning=reasoning,
             )
         )
-        h.updated_at = datetime.utcnow()
+        h.updated_at = utcnow()
         self._update_confidence(hypothesis_id)
 
     def add_contradicting_evidence(
@@ -107,7 +116,7 @@ class HypothesisTracker:
                 reasoning=reasoning,
             )
         )
-        h.updated_at = datetime.utcnow()
+        h.updated_at = utcnow()
         self._update_confidence(hypothesis_id)
 
     # ── Branching ─────────────────────────────────────────────
@@ -156,7 +165,7 @@ class HypothesisTracker:
             return
         h.status = HypothesisStatus.PRUNED
         h.rejection_reason = reason
-        h.updated_at = datetime.utcnow()
+        h.updated_at = utcnow()
         self._pruned.append(h)
         logger.info(f"Pruned hypothesis '{h.title}': {reason}")
 
@@ -190,8 +199,11 @@ class HypothesisTracker:
         h = self._hypotheses.get(hypothesis_id)
         if h is None:
             return
-        # Evidence balance weighted by source confidence
-        h.confidence = round(h.evidence_balance, 3)
+        if self._scorer is not None:
+            h.confidence = round(max(0.0, min(1.0, self._scorer(h))), 3)
+        else:
+            # Evidence balance weighted by source confidence
+            h.confidence = round(h.evidence_balance, 3)
         self._auto_prune()
 
     def set_confidence(self, hypothesis_id: str, confidence: float) -> None:
@@ -199,7 +211,7 @@ class HypothesisTracker:
         h = self._hypotheses.get(hypothesis_id)
         if h:
             h.confidence = round(max(0.0, min(1.0, confidence)), 3)
-            h.updated_at = datetime.utcnow()
+            h.updated_at = utcnow()
             self._auto_prune()
 
     # ── Leading hypothesis ────────────────────────────────────

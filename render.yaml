@@ -1,5 +1,14 @@
 # Render Blueprint — Detective AI Backend
 # Deploy: Connect your GitHub repo at https://render.com/deploy
+#
+# One instance only: video jobs, the kept footage and the pacing of calls to
+# the AI provider all live inside the server process.
+#
+# On the free plan the disk does not survive a restart or a redeploy. The
+# evidence (in the database) does; the uploaded video files do not, so after
+# a restart the report and Ask still work from the stored descriptions, but
+# frames can no longer be shown or looked at again until the video is
+# uploaded once more.
 
 services:
   - type: web
@@ -12,10 +21,12 @@ services:
     envVars:
       - key: GROQ_API_KEY
         sync: false  # You'll set this manually in the Render dashboard
-      - key: GROQ_MODEL
-        value: llama-3.3-70b-versatile
+      # Which model does which job is set in src/detective_ai/config.py and
+      # can be overridden here with AGENT_MODEL, CRITIC_MODEL, VERIFIER_MODEL,
+      # VISION_MODEL and VIDEO_SUMMARY_MODEL. Leave them out to use the
+      # defaults, which are current free-tier models.
       - key: DATABASE_URL
-        value: sqlite:///data/detective_ai.db
+        sync: false  # Set to your Neon connection string in the Render dashboard
       - key: LOG_LEVEL
         value: INFO
       - key: APP_HOST

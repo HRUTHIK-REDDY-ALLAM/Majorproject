@@ -4,7 +4,10 @@ metadata:
   name: detective-ai-config
   namespace: detective-ai
 data:
-  GROQ_MODEL: "llama-3.3-70b-versatile"
+  # Which model does which job defaults to current free-tier models (see
+  # src/detective_ai/config.py). Override with AGENT_MODEL, CRITIC_MODEL,
+  # VERIFIER_MODEL, VISION_MODEL or VIDEO_SUMMARY_MODEL if needed.
+  DATA_DIR: "/app/data"
   LOG_LEVEL: "INFO"
   MAX_INVESTIGATION_ROUNDS: "3"
   CONFIDENCE_THRESHOLD: "0.6"

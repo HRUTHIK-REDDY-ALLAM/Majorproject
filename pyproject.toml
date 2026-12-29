@@ -4,17 +4,18 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "detective-ai"
-version = "0.1.0"
+version = "0.2.0"
 description = "Multi-agent forensic reasoning system for investigative reconstruction"
 readme = "README.md"
 requires-python = ">=3.11"
 license = {text = "MIT"}
 
 dependencies = [
-    # Agent orchestration
-    "langchain>=0.3.0",
+    # Agent orchestration. The models are called through the project's own
+    # gateway (detective_ai.llm, over httpx), which paces every call to the
+    # provider's free-tier limits and falls back between models.
     "langgraph>=0.2.0",
-    "langchain-groq>=0.2.0",
+    "langchain-core>=0.3.0",
 
     # API
     "fastapi>=0.115.0",
@@ -74,6 +75,11 @@ all = ["detective-ai[cv,embeddings,tracking,dev]"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+# Files the code reads at run time. Without this an installed copy (as
+# opposed to an editable checkout) has no prompts and no detector model.
+[tool.setuptools.package-data]
+detective_ai = ["agents/prompts/*.md", "cv/models/*"]
 
 [tool.ruff]
 target-version = "py311"

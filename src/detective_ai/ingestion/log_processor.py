@@ -11,7 +11,7 @@ from typing import Any
 
 from detective_ai.core.enums import EvidenceType
 from detective_ai.core.models import AccessLogEntry, Evidence
-from detective_ai.ingestion.embeddings import embed_text
+from detective_ai.ingestion.embeddings import try_embed_text
 from detective_ai.storage.database import db
 
 logger = logging.getLogger(__name__)
@@ -90,7 +90,7 @@ def process_access_logs(
             f"{entry.person_name or entry.person_id} {entry.action} at "
             f"{entry.location} on {timestamp.isoformat()}"
         )
-        embedding = embed_text(description)
+        embedding = try_embed_text(description)  # None without the extra
 
         evidence = Evidence(
             id=entry.id,

@@ -33,6 +33,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, declarative_base, sessionmaker
 
 from detective_ai.config import settings
+from detective_ai.core.timeutil import utcnow
 
 logger = logging.getLogger(__name__)
 
@@ -87,7 +88,7 @@ class EvidenceRow(Base):
     description = Column(Text, default="")
     metadata_ = Column("metadata", PortableJSON, default={})
     embedding = Column(EmbeddingVector(384), nullable=True)  # sentence-transformer dim
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
 
 
 class VisualDetectionRow(Base):
@@ -122,8 +123,8 @@ class HypothesisRow(Base):
     rejection_reason = Column(Text, nullable=True)
     supporting_evidence = Column(PortableJSON, default=[])
     contradicting_evidence = Column(PortableJSON, default=[])
-    created_at = Column(DateTime, default=datetime.utcnow)
-    updated_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
+    updated_at = Column(DateTime, default=utcnow)
 
 
 class TrajectoryRow(Base):
@@ -177,7 +178,7 @@ class InvestigationCaseRow(Base):
     phase = Column(String(50), default="ingestion")
     current_round = Column(Integer, default=0)
     max_rounds = Column(Integer, default=3)
-    created_at = Column(DateTime, default=datetime.utcnow)
+    created_at = Column(DateTime, default=utcnow)
     completed_at = Column(DateTime, nullable=True)
     report_data = Column(PortableJSON, nullable=True)
 
@@ -214,7 +215,7 @@ class DatabaseManager:
         return self._engine.dialect.name == "postgresql"
 
     def _switch_to_sqlite_fallback(self) -> None:
-        data_dir = settings.project_root / "data"
+        data_dir = settings.data_dir
         data_dir.mkdir(parents=True, exist_ok=True)
         self._url = f"sqlite:///{(data_dir / 'detective_ai.db').as_posix()}"
         self._engine = _make_engine(self._url)
@@ -311,7 +312,7 @@ class DatabaseManager:
         if row:
             for k, v in kwargs.items():
                 setattr(row, k, v)
-            row.updated_at = datetime.utcnow()
+            row.updated_at = utcnow()
             session.flush()
         return row
 

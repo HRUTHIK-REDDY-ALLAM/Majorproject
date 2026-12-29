@@ -116,3 +116,86 @@ class CounterfactualEngine:
             f"conclusion_changed={conclusion_changed}"
         )
         return result
+
+
+# ── Asked of a finished report ────────────────────────────────────────────────
+
+
+class UnknownEvidenceError(ValueError):
+    """The evidence named is not something any hypothesis rests on."""
+
+    def __init__(self, message: str, cited: list[str]) -> None:
+        super().__init__(message)
+        self.cited = cited
+
+
+def explore_report(report: dict[str, Any], evidence_ref: str,
+                   case_id: str = "") -> dict[str, Any]:
+    """"What if this piece of evidence were false?", asked of a finished
+    investigation report.
+
+    The evidence is removed from every hypothesis in the report and each is
+    scored again with the function that produced the report's confidences
+    (see `hypothesis.scoring`), so the answer is arithmetic over what the
+    report records: no model is called.
+
+    Returns the engine's result with two additions: `explanation`, one
+    sentence on what would change, and `removed_evidence`, the item as the
+    report describes it. Raises UnknownEvidenceError when no hypothesis in the
+    report cites `evidence_ref`.
+    """
+    from detective_ai.hypothesis.scoring import build_tracker, describe_confidence
+
+    hypotheses = report.get("hypotheses") or []
+    cited = {
+        str(link.get("ref")): link
+        for hypothesis in hypotheses
+        for side in ("supporting", "contradicting")
+        for link in hypothesis.get(side) or []
+    }
+    wanted = str(evidence_ref or "").strip().strip("[]()").upper()
+    ref = next((r for r in cited if r.upper() == wanted), None)
+    if ref is None:
+        raise UnknownEvidenceError(
+            f"'{evidence_ref}' is not evidence that any hypothesis in this report "
+            f"rests on. It can be removed without changing anything.",
+            sorted(cited),
+        )
+
+    # Every objection of the investigation, against whichever hypothesis:
+    # only those the Investigator answered count against a hypothesis.
+    everything = report.get("objections") or (
+        (report.get("unresolved_objections") or []) + (report.get("resolved_objections") or [])
+    )
+    objections = [o for o in everything if o.get("answered")]
+    tracker = build_tracker(hypotheses, objections, case_id=case_id)
+    result = CounterfactualEngine(tracker).explore(ref)
+
+    before, after = result["original_leading"], result["counterfactual_leading"]
+    if result["conclusion_changed"]:
+        explanation = (
+            f"Without {ref}, the conclusion changes: \"{after.get('title')}\" "
+            f"({float(after.get('confidence') or 0):.0%}) would overtake "
+            f"\"{before.get('title')}\"."
+        )
+    elif not result["changes"]:
+        explanation = f"Removing {ref} changes nothing."
+    else:
+        change = next(
+            (c for c in result["changes"] if c["hypothesis_id"] == before.get("id")), None
+        )
+        if change:
+            explanation = (
+                f"Without {ref}, the conclusion stands but confidence in it moves from "
+                f"{change['original_confidence']:.0%} to "
+                f"{change['counterfactual_confidence']:.0%} "
+                f"({describe_confidence(change['counterfactual_confidence'])})."
+            )
+        else:
+            explanation = (
+                f"Without {ref}, the conclusion and its confidence are unchanged; only "
+                f"an alternative explanation is affected."
+            )
+    result["explanation"] = explanation
+    result["removed_evidence"] = (report.get("evidence_index") or {}).get(ref) or {"ref": ref}
+    return result

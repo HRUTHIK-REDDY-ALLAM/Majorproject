@@ -36,13 +36,28 @@ class IngestStatementRequest(BaseModel):
 
 class InvestigateRequest(BaseModel):
     case_id: str = ""
-    title: str
+    title: str = ""
+    # What the investigation should establish, e.g. "Did anyone take
+    # something from the shelf?". Optional: without it the agents work out
+    # what happened in general.
     description: str = ""
-    max_rounds: int = 3
+    # Rounds of critique allowed (1-5). 0 = the configured default
+    # (MAX_INVESTIGATION_ROUNDS).
+    max_rounds: int = 0
+
+
+class CounterfactualRequest(BaseModel):
+    case_id: str
+    # A reference as the report cites it, e.g. "V1-C3", "L2" or "W1".
+    evidence_ref: str
 
 
 class QARequest(BaseModel):
     question: str
+    # The last few turns of the conversation, oldest first, each
+    # {"question": ..., "answer": ...}: lets a follow-up such as "what did
+    # he do next?" be understood.
+    history: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # ── Response Schemas ──────────────────────────────────────────
